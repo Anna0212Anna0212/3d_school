@@ -19,11 +19,12 @@ button.on{background:#d4a017;color:#222;border-color:#fff}button:active{transfor
 #set{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:5}
 #set div{background:#14201a;border:2px solid #7fae8a;border-radius:8px;padding:14px;width:min(420px,92vw)}
 #set input{width:100%;margin:4px 0 10px;background:#0c1510;border:1px solid #4d7a5b;padding:6px;border-radius:4px}
-#pad{position:fixed;left:8px;bottom:70px;display:grid;grid-template-columns:repeat(3,46px);gap:4px}
-#pad button{padding:10px 0;opacity:.8}
-@media(min-width:800px){#pad{display:none}}
+#joy{position:fixed;left:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;background:#14201a99;border:2px solid #7fae8a;touch-action:none;z-index:2}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#7fae8acc;pointer-events:none}
+@media(max-width:700px){button{padding:6px 8px;font-size:14px}#hint{font-size:11px;max-width:200px}#panel{top:auto;bottom:210px;max-height:42vh}}
+@media(hover:hover) and (pointer:fine){#joy{opacity:.35}}
 </style></head><body>
-<div id="hint">WASD／方向鍵移動・拖曳畫面轉視角・點人物開啟對話<br>F 攻擊・P 隨地大小便・G 塗鴉模式</div>
+<div id="hint">WASD／方向鍵移動・拖曳畫面轉視角・點人物開啟對話<br>F 攻擊・P 隨地大小便・G 塗鴉模式<br>手機：左下搖桿移動，拖曳畫面轉視角</div>
 <div id="panel">
  <div class="row"><input id="nm" placeholder="名字"><input id="tt" placeholder="職稱"></div>
  <textarea id="ps" rows="2" placeholder="個性（例如：愛碎念的教官）"></textarea>
@@ -31,15 +32,15 @@ button.on{background:#d4a017;color:#222;border-color:#fff}button:active{transfor
  <input id="msg" placeholder="跟他說話…（Enter 送出）">
  <div class="row" style="margin-top:6px"><button id="send">說話</button><button id="yell">罵他</button><button id="del">開除</button></div>
 </div>
-<div id="pad"><span></span><button data-k="w">▲</button><span></span><button data-k="a">◀</button><button data-k="s">▼</button><button data-k="d">▶</button></div>
+<div id="joy"><div id="knob"></div></div>
 <div class="bar">
  <button id="bAtk">攻擊 F</button><button id="bPoop">大便 P</button><button id="bGraf">塗鴉 G</button>
  <input type="color" id="col" value="#ff3b6b" style="width:44px;height:40px;padding:0;border:2px solid #7fae8a;background:none">
  <input type="range" id="bs" min="1" max="30" value="8" title="筆刷大小" style="width:90px"><button id="bAdd">＋新人</button><button id="bClr">清理</button><button id="bSet">AI 設定</button>
 </div>
-<div id="set"><div><b>AI 金鑰（只存在你自己的瀏覽器）</b><br><small>Groq 優先，沒填就用 Gemini。</small>
-<p>Groq key<input id="kg" type="password"></p><p>Gemini key<input id="kq" type="password"></p>
-<p>模型名稱（留空＝自動選）<input id="mg" placeholder="Groq 模型"><input id="mq" placeholder="Gemini 模型"></p><div class="row"><button id="ok">儲存</button></div></div></div>
+<div id="set"><div><b>AI 金鑰（只存在你自己的瀏覽器）</b>
+<p>Groq key<input id="kg" type="password"></p>
+<p>模型名稱（留空＝預設）<input id="mg" placeholder="openai/gpt-oss-120b"></p><div class="row"><button id="ok">儲存</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -81,28 +82,23 @@ addNpc('小美','學生會長','精明活潑，說話很快，有點八卦',-8,-
 // bubbles
 function say(n,t){if(!n.bub){n.bub=document.createElement('div');n.bub.className='bub';document.body.appendChild(n.bub)}n.bub.textContent=t;n.bub.style.display='block';clearTimeout(n.bt);n.bt=setTimeout(()=>n.bub.style.display='none',6500)}
 // AI
-const GM='openai/gpt-oss-120b',QM='gemini-4-hydrogen';
+const GM='openai/gpt-oss-120b';
 async function groqAuto(){const r=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+ls.get('kg')}});const d=await r.json();if(!d.data)throw new Error(d.error?.message||r.status);
  const ids=d.data.map(m=>m.id).filter(i=>!/whisper|guard|tts|playai|orpheus|embed|safeguard/i.test(i));if(!ids.length)throw new Error('沒有可用模型');return ids[0]}
 async function groq(m,sys,h,text){const body={model:m,max_completion_tokens:700,messages:[{role:'system',content:sys},...h,{role:'user',content:text}]};if(/gpt-oss/.test(m))body.reasoning_effort='low';
  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+ls.get('kg')},body:JSON.stringify(body)});const d=await r.json();
  const t=d.choices?.[0]?.message?.content?.trim();if(t)return t;throw new Error(d.error?.message||'回應是空的')}
-function pull(d){if(typeof d=='string')return d;if(!d||typeof d!='object')return '';if(typeof d.text=='string')return d.text;for(const k of ['outputs','output','content','parts','candidates','steps']){const v=d[k];if(Array.isArray(v)){const t=v.map(pull).filter(Boolean).join('');if(t)return t}else if(v&&typeof v=='object'){const t=pull(v);if(t)return t}}return ''}
-async function gem(m,sys,h,text){const input=sys+'\n\n對話紀錄：\n'+h.map(x=>(x.role=='user'?'玩家：':'你：')+x.content).join('\n')+'\n玩家：'+text+'\n你：';
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':ls.get('kq')},body:JSON.stringify({model:m,input})});const d=await r.json();
- const t=pull(d).trim();if(t)return t;throw new Error(d.error?.message||'讀不到回應：'+JSON.stringify(d).slice(0,120))}
 async function ai(n,text){
  const sys=`你是校園遊戲裡的角色。名字：${n.name}，職稱：${n.title}，個性：${n.persona||'普通人'}。用繁體中文口語回應，最多兩句。被攻擊或被罵時可以生氣、反嗆、害怕或搞笑，但維持角色個性。不要跳出角色。`;
- const h=n.hist.slice(-8),G=ls.get('kg'),Q=ls.get('kq'),errs=[];
- if(!G&&!Q)return '（請先按「AI 設定」填入金鑰）';
+ const h=n.hist.slice(-8),G=ls.get('kg'),errs=[];
+ if(!G)return '（請先按「AI 設定」填入金鑰）';
  if(G){const m=ls.get('mg')||GM;try{return await groq(m,sys,h,text)}catch(e){errs.push('Groq('+m+')：'+e.message);try{const m2=await groqAuto();if(m2!=m)return await groq(m2,sys,h,text)}catch(e2){errs.push('Groq 自動選模型：'+e2.message)}}}
- if(Q){const m=ls.get('mq')||QM;try{return await gem(m,sys,h,text)}catch(e){errs.push('Gemini('+m+')：'+e.message)}}
  return '（AI 失敗 '+errs.join('；')+'）'}
 function logAdd(h){const l=$('log');l.insertAdjacentHTML('beforeend',h+'<br>');l.scrollTop=l.scrollHeight}
 async function talk(text,tag){const n=sel;if(!n||!text)return;const full=tag?`（玩家正在${tag}）${text}`:text;
  logAdd(`<b>你：</b>${esc(text)}`);n.hist.push({role:'user',content:full});say(n,'…');
  const r=await ai(n,full);n.hist.push({role:'assistant',content:r});say(n,r);if(sel===n)logAdd(`<b>${esc(n.name)}：</b>${esc(r)}`);else logAdd('')}
-function reactEvent(n,ev){if(!ls.get('kg')&&!ls.get('kq'))return;ai(n,`（事件）${ev}`).then(r=>say(n,r))}
+function reactEvent(n,ev){if(!ls.get('kg'))return;ai(n,`（事件）${ev}`).then(r=>say(n,r))}
 const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function select(n){sel=n;$('panel').style.display=n?'block':'none';if(n){$('nm').value=n.name;$('tt').value=n.title;$('ps').value=n.persona;$('log').innerHTML=n.hist.map(m=>m.role=='user'?`<b>你：</b>${esc(m.content)}`:`<b>${esc(n.name)}：</b>${esc(m.content)}`).join('<br>')}}
 $('nm').oninput=()=>{if(sel){sel.name=$('nm').value||'無名氏';drawL(sel)}};$('tt').oninput=()=>{if(sel){sel.title=$('tt').value;drawL(sel)}};$('ps').oninput=()=>{if(sel)sel.persona=$('ps').value};
@@ -127,14 +123,18 @@ let sz=0;function spray(e){ray(e);const h=rc.intersectObjects(solid)[0];if(!h)re
  m.position.copy(h.point).addScaledVector(nr,.02+sz*.0008);m.lookAt(h.point.clone().add(nr));sc.add(m);sprays.push(m);if(sprays.length>2500){sc.remove(sprays.shift())}}
 // input
 const keys={};addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;if(k=='f')attack();if(k=='p')poop();if(k=='g')setGraf(!graf)});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
-document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.k;b.onpointerdown=()=>keys[k]=1;b.onpointerup=b.onpointerleave=()=>keys[k]=0});
-let yaw=0,dn=null;const cv=ren.domElement;
+let jx=0,jz=0,jid=null;const joy=$('joy'),kn=$('knob');
+function jset(e){const r=joy.getBoundingClientRect(),cx=r.left+60,cy=r.top+60;let dx=e.clientX-cx,dy=e.clientY-cy;const d=Math.hypot(dx,dy),m=50;if(d>m){dx*=m/d;dy*=m/d}kn.style.left=35+dx+'px';kn.style.top=35+dy+'px';jx=dx/m;jz=dy/m}
+function jend(){jid=null;jx=jz=0;kn.style.left=kn.style.top='35px'}
+joy.onpointerdown=e=>{jid=e.pointerId;joy.setPointerCapture(jid);jset(e);e.preventDefault()};
+joy.onpointermove=e=>{if(e.pointerId===jid)jset(e)};joy.onpointerup=joy.onpointercancel=e=>{if(e.pointerId===jid)jend()};
+let yaw=0,pitch=.6,dn=null;const cv=ren.domElement;
 cv.onpointerdown=e=>{dn={x:e.clientX,y:e.clientY,m:0};if(graf)spray(e)};
-cv.onpointermove=e=>{if(!dn)return;const dx=e.clientX-dn.x;dn.m+=Math.abs(dx)+Math.abs(e.clientY-dn.y);if(graf)spray(e);else yaw-=dx*.006;dn.x=e.clientX;dn.y=e.clientY};
+cv.onpointermove=e=>{if(!dn)return;const dx=e.clientX-dn.x;dn.m+=Math.abs(dx)+Math.abs(e.clientY-dn.y);if(graf)spray(e);else{yaw-=dx*.006;pitch=Math.max(.1,Math.min(1.25,pitch+(e.clientY-dn.y)*.005))}dn.x=e.clientX;dn.y=e.clientY};
 cv.onpointerup=e=>{if(dn&&dn.m<6&&!graf){ray(e);const ms=[];npcs.forEach(n=>n.g.traverse(o=>{if(o.isMesh){o.userData.n=n;ms.push(o)}}));const h=rc.intersectObjects(ms)[0];select(h?h.object.userData.n:null)}dn=null};
 // settings
-$('bSet').onclick=()=>{$('kg').value=ls.get('kg');$('kq').value=ls.get('kq');$('mg').value=ls.get('mg');$('mq').value=ls.get('mq');$('set').style.display='flex'};$('ok').onclick=()=>{ls.set('kg',$('kg').value.trim());ls.set('kq',$('kq').value.trim());ls.set('mg',$('mg').value.trim());ls.set('mq',$('mq').value.trim());$('set').style.display='none'};
-if(!ls.get('kg')&&!ls.get('kq'))setTimeout(()=>$('bSet').click(),400);
+$('bSet').onclick=()=>{$('kg').value=ls.get('kg');$('mg').value=ls.get('mg');$('set').style.display='flex'};$('ok').onclick=()=>{ls.set('kg',$('kg').value.trim());ls.set('mg',$('mg').value.trim());$('set').style.display='none'};
+if(!ls.get('kg'))setTimeout(()=>$('bSet').click(),400);
 // loop
 function push(o,r){let hit=false;boxes.forEach(b=>{const dx=o.x-b.x,dz=o.z-b.z;if(Math.abs(dx)<b.w+r&&Math.abs(dz)<b.d+r){hit=true;if(b.w-Math.abs(dx)<b.d-Math.abs(dz))o.x=b.x+Math.sign(dx||1)*(b.w+r);else o.z=b.z+Math.sign(dz||1)*(b.d+r)}});o.x=Math.max(-75,Math.min(75,o.x));o.z=Math.max(-75,Math.min(75,o.z));return hit}
 function free(x,z){return !boxes.some(b=>Math.abs(x-b.x)<b.w+2&&Math.abs(z-b.z)<b.d+2)}
@@ -142,14 +142,14 @@ function pick(n){const p=n.g.position;for(let i=0;i<30;i++){const x=Math.max(-60
 const clk=new R.Clock(),vp=new R.Vector3();let t=0;
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clk.getDelta(),.05);t+=dt;
  let fx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),fz=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
- if(fx||fz){const l=Math.hypot(fx,fz),sp=(keys.shift?12:7)*dt,c=Math.cos(yaw),s=Math.sin(yaw);const mx=(fx*c+fz*s)/l,mz=(-fx*s+fz*c)/l;me.x+=mx*sp;me.z+=mz*sp;me.g.rotation.y=Math.atan2(mx,mz);me.g.position.y=Math.abs(Math.sin(t*12))*.15}
+ fx+=jx;fz+=jz;if(Math.hypot(fx,fz)>.08){const l=Math.hypot(fx,fz),sp=(keys.shift||l>.97?12:7)*Math.min(l,1)*dt,c=Math.cos(yaw),s=Math.sin(yaw);const mx=(fx*c+fz*s)/l,mz=(-fx*s+fz*c)/l;me.x+=mx*sp;me.z+=mz*sp;me.g.rotation.y=Math.atan2(mx,mz);me.g.position.y=Math.abs(Math.sin(t*12))*.15}
  push(me,.5);me.g.position.x=me.x;me.g.position.z=me.z;
  me.g.arms[0].rotation.x=atk>0?-1.6:0;atk-=dt;
  npcs.forEach(n=>{const p=n.g.position;if(n.down>0){n.down-=dt;n.g.rotation.x=-1.4;p.y=.3;if(n.down<=0){n.g.rotation.x=0;p.y=0}return}
   n.wait-=dt;if(n===sel){n.g.rotation.y=Math.atan2(me.x-p.x,me.z-p.z)}else if(n.wait<=0){const d=Math.hypot(n.tx-p.x,n.tz-p.z);if(d<.5){n.wait=2+Math.random()*4;pick(n)}else{p.x+=(n.tx-p.x)/d*2.2*dt;p.z+=(n.tz-p.z)/d*2.2*dt;n.g.rotation.y=Math.atan2(n.tx-p.x,n.tz-p.z);p.y=Math.abs(Math.sin(t*8))*.1}}
   if(push(p,.5)&&!n.down){n.wait=.3;pick(n)}
   if(n.bub&&n.bub.style.display!='none'){vp.set(p.x,4.2,p.z).project(cam);if(vp.z<1){n.bub.style.left=(vp.x*.5+.5)*innerWidth+'px';n.bub.style.top=(-vp.y*.5+.5)*innerHeight+'px'}else n.bub.style.display='none'}});
- cam.position.set(me.x+Math.sin(yaw)*9,7,me.z+Math.cos(yaw)*9);cam.lookAt(me.x,2,me.z);ren.render(sc,cam)}
+ cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*11,2+Math.sin(pitch)*11,me.z+Math.cos(yaw)*Math.cos(pitch)*11);cam.lookAt(me.x,2,me.z);ren.render(sc,cam)}
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
 frame();
 </script></body></html>
