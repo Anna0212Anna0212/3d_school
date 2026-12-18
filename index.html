@@ -35,11 +35,11 @@ button.on{background:#d4a017;color:#222;border-color:#fff}button:active{transfor
 <div class="bar">
  <button id="bAtk">攻擊 F</button><button id="bPoop">大便 P</button><button id="bGraf">塗鴉 G</button>
  <input type="color" id="col" value="#ff3b6b" style="width:44px;height:40px;padding:0;border:2px solid #7fae8a;background:none">
- <button id="bAdd">＋新人</button><button id="bClr">清理</button><button id="bSet">AI 設定</button>
+ <input type="range" id="bs" min="1" max="30" value="8" title="筆刷大小" style="width:90px"><button id="bAdd">＋新人</button><button id="bClr">清理</button><button id="bSet">AI 設定</button>
 </div>
 <div id="set"><div><b>AI 金鑰（只存在你自己的瀏覽器）</b><br><small>Groq 優先，沒填就用 Gemini。</small>
 <p>Groq key<input id="kg" type="password"></p><p>Gemini key<input id="kq" type="password"></p>
-<div class="row"><button id="ok">儲存</button></div></div></div>
+<p>模型名稱（留空＝自動選）<input id="mg" placeholder="Groq 模型"><input id="mq" placeholder="Gemini 模型"></p><div class="row"><button id="ok">儲存</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -81,15 +81,23 @@ addNpc('小美','學生會長','精明活潑，說話很快，有點八卦',-8,-
 // bubbles
 function say(n,t){if(!n.bub){n.bub=document.createElement('div');n.bub.className='bub';document.body.appendChild(n.bub)}n.bub.textContent=t;n.bub.style.display='block';clearTimeout(n.bt);n.bt=setTimeout(()=>n.bub.style.display='none',6500)}
 // AI
+const GM='openai/gpt-oss-120b',QM='gemini-4-hydrogen';
+async function groqAuto(){const r=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+ls.get('kg')}});const d=await r.json();if(!d.data)throw new Error(d.error?.message||r.status);
+ const ids=d.data.map(m=>m.id).filter(i=>!/whisper|guard|tts|playai|orpheus|embed|safeguard/i.test(i));if(!ids.length)throw new Error('沒有可用模型');return ids[0]}
+async function groq(m,sys,h,text){const body={model:m,max_completion_tokens:700,messages:[{role:'system',content:sys},...h,{role:'user',content:text}]};if(/gpt-oss/.test(m))body.reasoning_effort='low';
+ const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+ls.get('kg')},body:JSON.stringify(body)});const d=await r.json();
+ const t=d.choices?.[0]?.message?.content?.trim();if(t)return t;throw new Error(d.error?.message||'回應是空的')}
+function pull(d){if(typeof d=='string')return d;if(!d||typeof d!='object')return '';if(typeof d.text=='string')return d.text;for(const k of ['outputs','output','content','parts','candidates','steps']){const v=d[k];if(Array.isArray(v)){const t=v.map(pull).filter(Boolean).join('');if(t)return t}else if(v&&typeof v=='object'){const t=pull(v);if(t)return t}}return ''}
+async function gem(m,sys,h,text){const input=sys+'\n\n對話紀錄：\n'+h.map(x=>(x.role=='user'?'玩家：':'你：')+x.content).join('\n')+'\n玩家：'+text+'\n你：';
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':ls.get('kq')},body:JSON.stringify({model:m,input})});const d=await r.json();
+ const t=pull(d).trim();if(t)return t;throw new Error(d.error?.message||'讀不到回應：'+JSON.stringify(d).slice(0,120))}
 async function ai(n,text){
  const sys=`你是校園遊戲裡的角色。名字：${n.name}，職稱：${n.title}，個性：${n.persona||'普通人'}。用繁體中文口語回應，最多兩句。被攻擊或被罵時可以生氣、反嗆、害怕或搞笑，但維持角色個性。不要跳出角色。`;
  const h=n.hist.slice(-8),G=ls.get('kg'),Q=ls.get('kq'),errs=[];
  if(!G&&!Q)return '（請先按「AI 設定」填入金鑰）';
- if(G)try{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+G},body:JSON.stringify({model:'llama-3.3-70b-versatile',max_tokens:150,messages:[{role:'system',content:sys},...h,{role:'user',content:text}]})});
-  const d=await r.json();if(d.choices)return d.choices[0].message.content.trim();errs.push('Groq：'+(d.error?.message||r.status))}catch(e){errs.push('Groq 連不上')}
- if(Q)try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key='+Q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents:[...h.map(m=>({role:m.role=='user'?'user':'model',parts:[{text:m.content}]})),{role:'user',parts:[{text}]}]})});
-  const d=await r.json();if(d.candidates)return d.candidates[0].content.parts[0].text.trim();errs.push('Gemini：'+(d.error?.message||r.status))}catch(e){errs.push('Gemini 連不上')}
- return '（AI 失敗 '+errs.join('；')+'。若都是「連不上」，請不要在 Claude 預覽裡開，改下載後用瀏覽器直接開或上傳 GitHub Pages；也檢查廣告攔截器與金鑰是否正確。）'}
+ if(G){const m=ls.get('mg')||GM;try{return await groq(m,sys,h,text)}catch(e){errs.push('Groq('+m+')：'+e.message);try{const m2=await groqAuto();if(m2!=m)return await groq(m2,sys,h,text)}catch(e2){errs.push('Groq 自動選模型：'+e2.message)}}}
+ if(Q){const m=ls.get('mq')||QM;try{return await gem(m,sys,h,text)}catch(e){errs.push('Gemini('+m+')：'+e.message)}}
+ return '（AI 失敗 '+errs.join('；')+'）'}
 function logAdd(h){const l=$('log');l.insertAdjacentHTML('beforeend',h+'<br>');l.scrollTop=l.scrollHeight}
 async function talk(text,tag){const n=sel;if(!n||!text)return;const full=tag?`（玩家正在${tag}）${text}`:text;
  logAdd(`<b>你：</b>${esc(text)}`);n.hist.push({role:'user',content:full});say(n,'…');
@@ -114,8 +122,9 @@ let graf=false;const sg=new R.CircleGeometry(.35,12);
 function setGraf(v){graf=v;$('bGraf').classList.toggle('on',v)}$('bGraf').onclick=()=>setGraf(!graf);
 const rc=new R.Raycaster(),mv=new R.Vector2();
 function ray(e){mv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);rc.setFromCamera(mv,cam)}
-function spray(e){ray(e);const h=rc.intersectObjects(solid)[0];if(!h)return;const m=new R.Mesh(sg,new R.MeshBasicMaterial({color:$('col').value,side:R.DoubleSide}));
- const nr=h.face.normal.clone();m.position.copy(h.point).addScaledVector(nr,.03);m.lookAt(h.point.clone().add(nr));sc.add(m);sprays.push(m);if(sprays.length>1500){sc.remove(sprays.shift())}}
+let sz=0;function spray(e){ray(e);const h=rc.intersectObjects(solid)[0];if(!h)return;const m=new R.Mesh(sg,new R.MeshBasicMaterial({color:$('col').value,side:R.DoubleSide}));
+ const nr=h.face.normal.clone().transformDirection(h.object.matrixWorld);sz=(sz+1)%40;m.scale.setScalar($('bs').value/10);
+ m.position.copy(h.point).addScaledVector(nr,.02+sz*.0008);m.lookAt(h.point.clone().add(nr));sc.add(m);sprays.push(m);if(sprays.length>2500){sc.remove(sprays.shift())}}
 // input
 const keys={};addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;if(k=='f')attack();if(k=='p')poop();if(k=='g')setGraf(!graf)});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
 document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.k;b.onpointerdown=()=>keys[k]=1;b.onpointerup=b.onpointerleave=()=>keys[k]=0});
@@ -124,7 +133,7 @@ cv.onpointerdown=e=>{dn={x:e.clientX,y:e.clientY,m:0};if(graf)spray(e)};
 cv.onpointermove=e=>{if(!dn)return;const dx=e.clientX-dn.x;dn.m+=Math.abs(dx)+Math.abs(e.clientY-dn.y);if(graf)spray(e);else yaw-=dx*.006;dn.x=e.clientX;dn.y=e.clientY};
 cv.onpointerup=e=>{if(dn&&dn.m<6&&!graf){ray(e);const ms=[];npcs.forEach(n=>n.g.traverse(o=>{if(o.isMesh){o.userData.n=n;ms.push(o)}}));const h=rc.intersectObjects(ms)[0];select(h?h.object.userData.n:null)}dn=null};
 // settings
-$('bSet').onclick=()=>{$('kg').value=ls.get('kg');$('kq').value=ls.get('kq');$('set').style.display='flex'};$('ok').onclick=()=>{ls.set('kg',$('kg').value.trim());ls.set('kq',$('kq').value.trim());$('set').style.display='none'};
+$('bSet').onclick=()=>{$('kg').value=ls.get('kg');$('kq').value=ls.get('kq');$('mg').value=ls.get('mg');$('mq').value=ls.get('mq');$('set').style.display='flex'};$('ok').onclick=()=>{ls.set('kg',$('kg').value.trim());ls.set('kq',$('kq').value.trim());ls.set('mg',$('mg').value.trim());ls.set('mq',$('mq').value.trim());$('set').style.display='none'};
 if(!ls.get('kg')&&!ls.get('kq'))setTimeout(()=>$('bSet').click(),400);
 // loop
 function push(o,r){let hit=false;boxes.forEach(b=>{const dx=o.x-b.x,dz=o.z-b.z;if(Math.abs(dx)<b.w+r&&Math.abs(dz)<b.d+r){hit=true;if(b.w-Math.abs(dx)<b.d-Math.abs(dz))o.x=b.x+Math.sign(dx||1)*(b.w+r);else o.z=b.z+Math.sign(dz||1)*(b.d+r)}});o.x=Math.max(-75,Math.min(75,o.x));o.z=Math.max(-75,Math.min(75,o.z));return hit}
