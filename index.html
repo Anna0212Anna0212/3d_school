@@ -23,11 +23,18 @@ button.on{background:#d4a017;color:#222;border-color:#fff}button:active{transfor
 #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#7fae8acc;pointer-events:none}
 @media(max-width:700px){button{padding:6px 8px;font-size:14px}#hint{font-size:11px;max-width:200px}#panel{top:auto;bottom:210px;max-height:42vh}}
 @media(hover:hover) and (pointer:fine){#joy{opacity:.35}}
+#panel{z-index:3}
+#mm{position:fixed;right:8px;bottom:calc(92px + env(safe-area-inset-bottom));width:180px;height:115px;border:2px solid #7fae8a;border-radius:6px;z-index:2;touch-action:none}
+.modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:6}
+.modal>div{background:#14201a;border:2px solid #7fae8a;border-radius:8px;padding:12px;width:min(440px,94vw);max-height:84vh;overflow:auto}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}#tpl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}#tpl button{font-size:14px}
+select{background:#0c1510;border:1px solid #4d7a5b;border-radius:4px;padding:5px}
 </style></head><body>
-<div id="hint">WASD／方向鍵移動・拖曳畫面轉視角・點人物開啟對話<br>F 攻擊・P 隨地大小便・G 塗鴉模式<br>手機：左下搖桿移動，拖曳畫面轉視角</div>
+<div id="hint">WASD／方向鍵移動・拖曳畫面轉視角・點人物開啟對話<br>F 攻擊・P 隨地大小便・G 塗鴉模式<br>手機：左下搖桿移動，拖曳畫面轉視角<br>點右下小地圖或「傳送」可瞬移</div>
 <div id="panel">
  <div class="row"><input id="nm" placeholder="名字"><input id="tt" placeholder="職稱"></div>
  <textarea id="ps" rows="2" placeholder="個性（例如：愛碎念的教官）"></textarea>
+ <div class="row"><button id="up">上傳頭像</button><select id="hm"><option value="s">圓頭貼圖</option><option value="c">方塊四面</option></select></div>
  <div id="log"></div>
  <input id="msg" placeholder="跟他說話…（Enter 送出）">
  <div class="row" style="margin-top:6px"><button id="send">說話</button><button id="yell">罵他</button><button id="del">開除</button></div>
@@ -36,35 +43,62 @@ button.on{background:#d4a017;color:#222;border-color:#fff}button:active{transfor
 <div class="bar">
  <button id="bAtk">攻擊 F</button><button id="bPoop">大便 P</button><button id="bGraf">塗鴉 G</button>
  <input type="color" id="col" value="#ff3b6b" style="width:44px;height:40px;padding:0;border:2px solid #7fae8a;background:none">
- <input type="range" id="bs" min="1" max="30" value="8" title="筆刷大小" style="width:90px"><button id="bAdd">＋新人</button><button id="bClr">清理</button><button id="bSet">AI 設定</button>
+ <input type="range" id="bs" min="1" max="30" value="8" title="筆刷大小" style="width:90px"><button id="bTp">傳送</button><button id="bAdd">＋新人</button><button id="bClr">清理</button><button id="bSet">AI 設定</button>
 </div>
 <div id="set"><div><b>AI 金鑰（只存在你自己的瀏覽器）</b>
 <p>Groq key<input id="kg" type="password"></p>
 <p>模型名稱（留空＝預設）<input id="mg" placeholder="openai/gpt-oss-120b"></p><div class="row"><button id="ok">儲存</button></div></div></div>
+<canvas id="mm" width="180" height="115"></canvas><input type="file" id="fi" accept="image/*" hidden>
+<div class="modal" id="tp"><div><div class="tabs"><button data-t="p">地點</button><button data-t="o">處室</button><button data-t="n">人物</button><button id="tpx" style="margin-left:auto">關閉</button></div><div id="tpl"></div></div></div>
+<div class="modal" id="crop"><div style="text-align:center"><b>拖曳調整位置、滑桿縮放</b><br><canvas id="cc" width="280" height="280" style="touch-action:none;margin:8px 0;border:1px solid #7fae8a"></canvas><br><input type="range" id="cz" min="30" max="400" value="100" style="width:80%"><div class="row" style="margin-top:8px"><button id="cok">確定</button><button id="cno">取消</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const ls={get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-const R=THREE,sc=new R.Scene();sc.background=new R.Color(0x9ec9d8);sc.fog=new R.Fog(0x9ec9d8,50,150);
-const cam=new R.PerspectiveCamera(60,innerWidth/innerHeight,.1,300);
+const R=THREE,sc=new R.Scene();sc.background=new R.Color(0x9ec9d8);sc.fog=new R.Fog(0x9ec9d8,90,280);
+const cam=new R.PerspectiveCamera(60,innerWidth/innerHeight,.1,600);
 const ren=new R.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.setSize(innerWidth,innerHeight);document.body.prepend(ren.domElement);
 sc.add(new R.HemisphereLight(0xffffff,0x4a6a50,.9));const sun=new R.DirectionalLight(0xfff2cc,.7);sun.position.set(30,50,20);sc.add(sun);
-const solid=[],boxes=[];
+const solid=[],boxes=[],places=[],mapRects=[],BX0=-110,BX1=113,BZ0=-75,BZ1=68;
 function mk(g,c){return new R.Mesh(g,new R.MeshLambertMaterial({color:c}))}
-const ground=mk(new R.PlaneGeometry(160,160),0x6fa56f);ground.rotation.x=-Math.PI/2;sc.add(ground);solid.push(ground);
-function path(x,z,w,d){const m=mk(new R.PlaneGeometry(w,d),0xd9c9a0);m.rotation.x=-Math.PI/2;m.position.set(x,.02,z);sc.add(m);solid.push(m)}
-path(0,0,6,100);path(0,-10,70,6);
-function bld(x,z,w,d,h,c,roof){const b=mk(new R.BoxGeometry(w,h,d),c);b.position.set(x,h/2,z);sc.add(b);solid.push(b);boxes.push({x,z,w:w/2+.6,d:d/2+.6});
- const r=mk(new R.BoxGeometry(w+1,1,d+1),roof);r.position.set(x,h+.5,z);sc.add(r);
- for(let i=-w/2+2;i<w/2-1;i+=3){const wn=mk(new R.PlaneGeometry(1.4,1.6),0x7fb7d6);wn.position.set(x+i,h*.6,z+d/2+.02);sc.add(wn)}}
-bld(-22,-24,26,12,10,0xe2b27a,0x8a3b2e);bld(24,-24,20,12,14,0xcfd8dc,0x455a64);bld(-24,18,18,14,7,0xf2e2a0,0x6b4e2e);bld(26,16,14,14,9,0xd7a5a5,0x5b3a3a);
-const pole=mk(new R.CylinderGeometry(.15,.15,12),0xeeeeee);pole.position.set(0,6,22);sc.add(pole);
-const flag=mk(new R.BoxGeometry(3,1.8,.1),0xd62828);flag.position.set(1.7,10.8,22);sc.add(flag);
+const W=(px,py)=>[(px-600)*.25,(py-380)*.25],hex=c=>'#'+c.toString(16).padStart(6,'0');
+function tag(t,x,y,z,k){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.fillStyle='#000b';g.fillRect(0,0,256,64);g.fillStyle='#fff';g.font='bold '+(t.length>6?24:32)+'px sans-serif';g.textAlign='center';g.fillText(t,128,44);
+ const p=new R.Sprite(new R.SpriteMaterial({map:new R.CanvasTexture(c),depthTest:false}));p.scale.set(k*2,k*.5,1);p.position.set(x,y,z);sc.add(p)}
+const ground=mk(new R.PlaneGeometry(420,300),0x6fa56f);ground.rotation.x=-Math.PI/2;sc.add(ground);solid.push(ground);
+function flat(x,z,w,d,c,y,rd){const m=mk(rd?new R.CircleGeometry(w,40):new R.PlaneGeometry(w,d),c);m.rotation.x=-Math.PI/2;if(rd)m.scale.y=d/w;m.position.set(x,y,z);sc.add(m);solid.push(m);mapRects.push(rd?[x,z,w*2,d*2,hex(c),1]:[x,z,w,d,hex(c)])}
+function spot(n,x,z){places.push({n,t:'p',x,z})}
+flat(-10,25,6,90,0xd9c9a0,.03);flat(0,-16,150,5,0xd9c9a0,.03);
+flat(-25,11,19,22,0xb5533c,.04,1);flat(-25,11,14,17,0x5fa05f,.05,1);spot('操場',-25,-14);
+flat(-56,-8.5,20,15,0xc9744a,.04);spot('籃球場',-56,-18);
+for(const x of[-65,-47]){const p=mk(new R.CylinderGeometry(.12,.12,3.5),0x555);p.position.set(x,1.75,-8.5);sc.add(p)}
+flat(-93,-66,27,10,0x4aa3df,.05);tag('溫水游泳池',-93,5,-66,5);spot('溫水游泳池',-93,-58);
+flat(106,-20,8,22,0x9aa7b0,.04);tag('風雨球場',106,5,-20,5);spot('風雨球場',100,-20);
+flat(102,-67,15,12,0x777777,.04);
+function B(name,x1,y1,x2,y2,h,c,rf){const [a,b]=W(x1,y1),[e,f]=W(x2,y2),w=e-a,d=f-b,x=(a+e)/2,z=(b+f)/2;
+ const m=mk(new R.BoxGeometry(w,h,d),c);m.position.set(x,h/2,z);sc.add(m);solid.push(m);
+ const r=mk(new R.BoxGeometry(w+.8,.8,d+.8),rf);r.position.set(x,h+.4,z);sc.add(r);
+ for(let i=-w/2+2;i<w/2-1;i+=3.2){const wn=mk(new R.PlaneGeometry(1.5,1.8),0x7fb7d6);wn.position.set(x+i,2.4,z+d/2+.03);sc.add(wn)}
+ const dr=mk(new R.PlaneGeometry(2.4,3),0x5a3b22);dr.position.set(x,1.5,z+d/2+.04);sc.add(dr);
+ boxes.push({x,z,w:w/2+.6,d:d/2+.6});mapRects.push([x,z,w,d,hex(c)]);tag(name+' 1F',x,h+3.5,z,6);spot(name,x,z+d/2+3);return{n:name,x,z,w,d}}
+function office(b,l){l.forEach((n,i)=>places.push({n:n+'（'+b.n+'）',t:'o',x:b.x+(i-(l.length-1)/2)*4,z:b.z+b.d/2+3.5}))}
+const xz=B('新智樓',350,130,810,300,14,0xe9d9b0,0x8a3b2e);office(xz,['體育辦公室','川堂']);
+B('科學館',170,190,300,380,12,0xcfd8dc,0x455a64);
+const inf=B('資訊館',200,390,410,530,10,0xc7d4e0,0x3e5063);office(inf,['健康中心','專題室','創意AT']);
+B('慧樓',590,340,840,470,12,0xd7a5a5,0x5b3a3a);
+const ad=B('行政大樓',625,525,865,615,10,0xf2e2a0,0x6b4e2e);office(ad,['教師辦公室','人事室','總務處','會計室']);
+const lib=B('圖書館',865,260,980,340,8,0xb8d8c0,0x2f5d4a);office(lib,['圖書館辦公室']);
+B('家政與生活科技館',865,155,980,240,8,0xe8c4a0,0x7a4a2e);
+B('自強樓',875,375,955,590,12,0xc9b79c,0x5a4a3a);B('合群樓',965,470,1045,600,11,0xd9b8b8,0x6a3b3b);
+const jue=B('覺樓',265,535,490,640,12,0xe2b27a,0x8a3b2e);office(jue,['學務處','教官室']);
+B('莊敬堂',180,535,245,635,11,0xcab08a,0x7a2e2e);B('傳達室',620,622,680,650,4,0xdddddd,0x555555);
+function wall(x1,z1,x2,z2){const h=z1==z2,l=h?Math.abs(x2-x1):Math.abs(z2-z1),x=(x1+x2)/2,z=(z1+z2)/2;const m=mk(new R.BoxGeometry(h?l:.8,2.4,h?.8:l),0xb0a79a);m.position.set(x,1.2,z);sc.add(m);solid.push(m);boxes.push({x,z,w:h?l/2+.4:.8,d:h?.8:l/2+.4})}
+wall(BX0,BZ0,90,BZ0);wall(100,BZ0,BX1,BZ0);wall(BX0,BZ1,-14,BZ1);wall(-6,BZ1,BX1,BZ1);wall(BX0,BZ0,BX0,BZ1);wall(BX1,BZ0,BX1,BZ1);
+for(const[x,z]of[[-14,BZ1],[-6,BZ1],[90,BZ0],[100,BZ0]]){const p=mk(new R.BoxGeometry(1.2,4.5,1.2),0x8a8478);p.position.set(x,2.25,z);sc.add(p)}
+tag('校門',-10,6,BZ1,5);tag('後門',95,6,BZ0,5);spot('校門',-10,BZ1-5);spot('後門',95,BZ0+5);
 const tg=new R.CylinderGeometry(.3,.4,2.4),lg=new R.SphereGeometry(1.8,8,6);
-for(let i=0;i<40;i++){let x=(Math.random()-.5)*130,z=(Math.random()-.5)*130;if(Math.abs(x)<5||Math.abs(z+10)<5||boxes.some(b=>Math.abs(x-b.x)<b.w+3&&Math.abs(z-b.z)<b.d+3))continue;
+for(let i=0,k=0;i<500&&k<70;i++){const x=BX0+4+Math.random()*(BX1-BX0-8),z=BZ0+4+Math.random()*(BZ1-BZ0-8);
+ if(boxes.some(b=>Math.abs(x-b.x)<b.w+4&&Math.abs(z-b.z)<b.d+4)||Math.abs(x+10)<6||Math.abs(z+16)<5||Math.hypot((x+25)/21,(z-11)/24)<1||(x>-70&&x<-42&&z>-19&&z<2)||(x<-78&&z<-55))continue;k++;
  const t=mk(tg,0x6b4a2b);t.position.set(x,1.2,z);const l=mk(lg,0x2f7d3a);l.position.set(x,3.5,z);sc.add(t,l);boxes.push({x,z,w:.8,d:.8})}
-// hoop
-const bb=mk(new R.BoxGeometry(.2,5,.2),0x555);bb.position.set(8,2.5,30);sc.add(bb);
 // characters
 const skins=[0xf1c9a5,0xd9a47c,0xb97d56],cols=[0x3a6ea5,0xc0392b,0x8e44ad,0x16a085,0xe67e22,0x2c3e50];
 function label(n){const c=document.createElement('canvas');c.width=256;c.height=96;n.cv=c;n.tex=new R.CanvasTexture(c);n.sp=new R.Sprite(new R.SpriteMaterial({map:n.tex,depthTest:false}));n.sp.scale.set(3.2,1.2,1);n.sp.position.y=3.2;n.g.add(n.sp);drawL(n)}
@@ -73,12 +107,12 @@ function person(c){const g=new R.Group(),k=skins[Math.random()*3|0];
  const b=mk(new R.BoxGeometry(.9,1.2,.5),c);b.position.y=1.5;const h=mk(new R.SphereGeometry(.4,10,8),k);h.position.y=2.45;
  const l1=mk(new R.BoxGeometry(.3,.9,.3),0x2b2b3a),l2=l1.clone();l1.position.set(-.25,.45,0);l2.position.set(.25,.45,0);
  const a1=mk(new R.BoxGeometry(.25,1,.25),k),a2=a1.clone();a1.position.set(-.6,1.5,0);a2.position.set(.6,1.5,0);
- g.add(b,h,l1,l2,a1,a2);g.arms=[a1,a2];return g}
-const me={g:person(0xffd23f),x:0,z:28,vy:0};me.g.position.set(me.x,0,me.z);sc.add(me.g);
+ g.add(b,h,l1,l2,a1,a2);g.arms=[a1,a2];g.head=h;g.skin=k;return g}
+const me={g:person(0xffd23f),x:-10,z:62,vy:0};me.g.position.set(me.x,0,me.z);sc.add(me.g);
 const npcs=[];let sel=null;
 function addNpc(name,title,persona,x,z){const n={g:person(cols[Math.random()*6|0]),name,title,persona,hist:[],hp:100,down:0,tx:x,tz:z,wait:0};n.g.position.set(x,0,z);sc.add(n.g);label(n);npcs.push(n);return n}
-addNpc('王校長','校長','威嚴但很愛講冷笑話的校長',-4,6);addNpc('林教官','生輔組教官','暴躁、愛記過、口頭禪是「站好！」',5,-8);
-addNpc('小美','學生會長','精明活潑，說話很快，有點八卦',-8,-4);addNpc('阿杰','工友','佛系老伙伴，什麼都見怪不怪',10,10);addNpc('陳老師','數學老師','很愛出作業，說話像在上課',-3,-16);
+addNpc('王校長','校長','威嚴但很愛講冷笑話的校長',ad.x-10,ad.z+ad.d/2+4);addNpc('林教官','教官','暴躁、愛記過、口頭禪是「站好！」',-14,52);
+addNpc('小美','學生會長','精明活潑，說話很快，有點八卦',-10,38);addNpc('阿杰','工友','佛系老伙伴，什麼都見怪不怪',20,28);addNpc('陳老師','數學老師','很愛出作業，說話像在上課',-10,-8);
 // bubbles
 function say(n,t){if(!n.bub){n.bub=document.createElement('div');n.bub.className='bub';document.body.appendChild(n.bub)}n.bub.textContent=t;n.bub.style.display='block';clearTimeout(n.bt);n.bt=setTimeout(()=>n.bub.style.display='none',6500)}
 // AI
@@ -100,7 +134,7 @@ async function talk(text,tag){const n=sel;if(!n||!text)return;const full=tag?`�
  const r=await ai(n,full);n.hist.push({role:'assistant',content:r});say(n,r);if(sel===n)logAdd(`<b>${esc(n.name)}：</b>${esc(r)}`);else logAdd('')}
 function reactEvent(n,ev){if(!ls.get('kg'))return;ai(n,`（事件）${ev}`).then(r=>say(n,r))}
 const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-function select(n){sel=n;$('panel').style.display=n?'block':'none';if(n){$('nm').value=n.name;$('tt').value=n.title;$('ps').value=n.persona;$('log').innerHTML=n.hist.map(m=>m.role=='user'?`<b>你：</b>${esc(m.content)}`:`<b>${esc(n.name)}：</b>${esc(m.content)}`).join('<br>')}}
+function select(n){sel=n;if(n)$('hm').value=n.pm||'s';$('panel').style.display=n?'block':'none';if(n){$('nm').value=n.name;$('tt').value=n.title;$('ps').value=n.persona;$('log').innerHTML=n.hist.map(m=>m.role=='user'?`<b>你：</b>${esc(m.content)}`:`<b>${esc(n.name)}：</b>${esc(m.content)}`).join('<br>')}}
 $('nm').oninput=()=>{if(sel){sel.name=$('nm').value||'無名氏';drawL(sel)}};$('tt').oninput=()=>{if(sel){sel.title=$('tt').value;drawL(sel)}};$('ps').oninput=()=>{if(sel)sel.persona=$('ps').value};
 $('send').onclick=()=>{const v=$('msg').value.trim();$('msg').value='';talk(v)};$('yell').onclick=()=>{const v=$('msg').value.trim()||'你這個笨蛋！';$('msg').value='';talk(v,'大聲辱罵你')};
 $('msg').onkeydown=e=>{e.stopPropagation();if(e.key=='Enter')$('send').click()};['nm','tt','ps'].forEach(i=>$(i).onkeydown=e=>e.stopPropagation());
@@ -136,20 +170,48 @@ cv.onpointerup=e=>{if(dn&&dn.m<6&&!graf){ray(e);const ms=[];npcs.forEach(n=>n.g.
 $('bSet').onclick=()=>{$('kg').value=ls.get('kg');$('mg').value=ls.get('mg');$('set').style.display='flex'};$('ok').onclick=()=>{ls.set('kg',$('kg').value.trim());ls.set('mg',$('mg').value.trim());$('set').style.display='none'};
 if(!ls.get('kg'))setTimeout(()=>$('bSet').click(),400);
 // loop
-function push(o,r){let hit=false;boxes.forEach(b=>{const dx=o.x-b.x,dz=o.z-b.z;if(Math.abs(dx)<b.w+r&&Math.abs(dz)<b.d+r){hit=true;if(b.w-Math.abs(dx)<b.d-Math.abs(dz))o.x=b.x+Math.sign(dx||1)*(b.w+r);else o.z=b.z+Math.sign(dz||1)*(b.d+r)}});o.x=Math.max(-75,Math.min(75,o.x));o.z=Math.max(-75,Math.min(75,o.z));return hit}
+function push(o,r){let hit=false;boxes.forEach(b=>{const dx=o.x-b.x,dz=o.z-b.z;if(Math.abs(dx)<b.w+r&&Math.abs(dz)<b.d+r){hit=true;if(b.w-Math.abs(dx)<b.d-Math.abs(dz))o.x=b.x+Math.sign(dx||1)*(b.w+r);else o.z=b.z+Math.sign(dz||1)*(b.d+r)}});o.x=Math.max(BX0+1,Math.min(BX1-1,o.x));o.z=Math.max(BZ0+1,Math.min(BZ1-1,o.z));return hit}
 function free(x,z){return !boxes.some(b=>Math.abs(x-b.x)<b.w+2&&Math.abs(z-b.z)<b.d+2)}
-function pick(n){const p=n.g.position;for(let i=0;i<30;i++){const x=Math.max(-60,Math.min(60,p.x+(Math.random()-.5)*30)),z=Math.max(-60,Math.min(60,p.z+(Math.random()-.5)*30));if(free(x,z)){n.tx=x;n.tz=z;return}}n.tx=0;n.tz=0}
+function pick(n){const p=n.g.position;for(let i=0;i<30;i++){const x=Math.max(BX0+3,Math.min(BX1-3,p.x+(Math.random()-.5)*40)),z=Math.max(BZ0+3,Math.min(BZ1-3,p.z+(Math.random()-.5)*40));if(free(x,z)){n.tx=x;n.tz=z;return}}n.tx=-10;n.tz=40}
 const clk=new R.Clock(),vp=new R.Vector3();let t=0;
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clk.getDelta(),.05);t+=dt;
  let fx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),fz=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
- fx+=jx;fz+=jz;if(Math.hypot(fx,fz)>.08){const l=Math.hypot(fx,fz),sp=(keys.shift||l>.97?12:7)*Math.min(l,1)*dt,c=Math.cos(yaw),s=Math.sin(yaw);const mx=(fx*c+fz*s)/l,mz=(-fx*s+fz*c)/l;me.x+=mx*sp;me.z+=mz*sp;me.g.rotation.y=Math.atan2(mx,mz);me.g.position.y=Math.abs(Math.sin(t*12))*.15}
+ fx+=jx;fz+=jz;if(Math.hypot(fx,fz)>.08){const l=Math.hypot(fx,fz),sp=(keys.shift||l>.97?20:10)*Math.min(l,1)*dt,c=Math.cos(yaw),s=Math.sin(yaw);const mx=(fx*c+fz*s)/l,mz=(-fx*s+fz*c)/l;me.x+=mx*sp;me.z+=mz*sp;me.g.rotation.y=Math.atan2(mx,mz);me.g.position.y=Math.abs(Math.sin(t*12))*.15}
  push(me,.5);me.g.position.x=me.x;me.g.position.z=me.z;
  me.g.arms[0].rotation.x=atk>0?-1.6:0;atk-=dt;
  npcs.forEach(n=>{const p=n.g.position;if(n.down>0){n.down-=dt;n.g.rotation.x=-1.4;p.y=.3;if(n.down<=0){n.g.rotation.x=0;p.y=0}return}
   n.wait-=dt;if(n===sel){n.g.rotation.y=Math.atan2(me.x-p.x,me.z-p.z)}else if(n.wait<=0){const d=Math.hypot(n.tx-p.x,n.tz-p.z);if(d<.5){n.wait=2+Math.random()*4;pick(n)}else{p.x+=(n.tx-p.x)/d*2.2*dt;p.z+=(n.tz-p.z)/d*2.2*dt;n.g.rotation.y=Math.atan2(n.tx-p.x,n.tz-p.z);p.y=Math.abs(Math.sin(t*8))*.1}}
   if(push(p,.5)&&!n.down){n.wait=.3;pick(n)}
   if(n.bub&&n.bub.style.display!='none'){vp.set(p.x,4.2,p.z).project(cam);if(vp.z<1){n.bub.style.left=(vp.x*.5+.5)*innerWidth+'px';n.bub.style.top=(-vp.y*.5+.5)*innerHeight+'px'}else n.bub.style.display='none'}});
- cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*11,2+Math.sin(pitch)*11,me.z+Math.cos(yaw)*Math.cos(pitch)*11);cam.lookAt(me.x,2,me.z);ren.render(sc,cam)}
+ if(fc++%6==0)drawMM();cam.position.set(me.x+Math.sin(yaw)*Math.cos(pitch)*11,2+Math.sin(pitch)*11,me.z+Math.cos(yaw)*Math.cos(pitch)*11);cam.lookAt(me.x,2,me.z);ren.render(sc,cam)}
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+let fc=0;
+// 傳送
+let tab='p';
+function go(x,z){me.x=x;me.z=z;push(me,.5);me.g.position.set(me.x,0,me.z)}
+function tpList(){const L=$('tpl');L.innerHTML='';const it=tab=='n'?npcs.map(n=>({n:n.name+'（'+n.title+'）',f:()=>{go(n.g.position.x+2,n.g.position.z+2);select(n)}})):places.filter(p=>p.t==tab).map(p=>({n:p.n,f:()=>go(p.x,p.z)}));
+ it.forEach(i=>{const b=document.createElement('button');b.textContent=i.n;b.onclick=()=>{i.f();$('tp').style.display='none'};L.appendChild(b)})}
+document.querySelectorAll('#tp [data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;tpList()});
+$('bTp').onclick=()=>{tpList();$('tp').style.display='flex'};$('tpx').onclick=()=>$('tp').style.display='none';
+// 小地圖
+const mm=$('mm'),mg=mm.getContext('2d'),MW=BX1-BX0,MH=BZ1-BZ0,kx=180/MW,kz=115/MH;
+function drawMM(){mg.fillStyle='#5f8f5f';mg.fillRect(0,0,180,115);mapRects.forEach(([x,z,w,d,c,r])=>{const a=(x-BX0)*kx,b=(z-BZ0)*kz;mg.fillStyle=c;if(r){mg.beginPath();mg.ellipse(a,b,w/2*kx,d/2*kz,0,0,7);mg.fill()}else mg.fillRect(a-w/2*kx,b-d/2*kz,w*kx,d*kz)});
+ mg.fillStyle='#fff';npcs.forEach(n=>mg.fillRect((n.g.position.x-BX0)*kx-1.5,(n.g.position.z-BZ0)*kz-1.5,3,3));mg.fillStyle='#f00';mg.beginPath();mg.arc((me.x-BX0)*kx,(me.z-BZ0)*kz,3,0,7);mg.fill()}
+mm.onpointerdown=e=>{const r=mm.getBoundingClientRect();go(BX0+(e.clientX-r.left)/r.width*MW,BZ0+(e.clientY-r.top)/r.height*MH)};
+// 頭像
+function applyPhoto(n){if(!n.pc)return;const h=n.g.head,t=n.pc;
+ if(n.pm=='c'){const m=new R.MeshLambertMaterial({map:new R.CanvasTexture(t)}),k=new R.MeshLambertMaterial({color:n.g.skin});h.geometry=new R.BoxGeometry(.85,.85,.85);h.material=[m,m,k,k,m,m]}
+ else{const c=document.createElement('canvas');c.width=512;c.height=256;const x=c.getContext('2d');x.fillStyle=hex(n.g.skin);x.fillRect(0,0,512,256);x.translate(128,0);x.scale(-1,1);x.drawImage(t,-95,33,190,190);
+  h.geometry=new R.SphereGeometry(.45,24,16);h.material=new R.MeshLambertMaterial({map:new R.CanvasTexture(c)})}}
+$('hm').onchange=()=>{if(sel){sel.pm=$('hm').value;applyPhoto(sel)}};
+const cc=$('cc'),cx=cc.getContext('2d');let ci=null,ox=0,oy=0,cs=1,cb=1,cn=null;
+function cdraw(g,k,guide){g.fillStyle='#888';g.fillRect(0,0,280*k,280*k);g.drawImage(ci,ox*k,oy*k,ci.width*cs*k,ci.height*cs*k);if(guide){g.strokeStyle='#ffd166';g.lineWidth=2;g.beginPath();g.arc(140,140,130,0,7);g.stroke()}}
+$('up').onclick=()=>{if(sel)$('fi').click()};
+$('fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const im=new Image();im.onload=()=>{ci=im;cb=280/Math.min(im.width,im.height);cs=cb;$('cz').value=100;ox=(280-im.width*cs)/2;oy=(280-im.height*cs)/2;cn=sel;cdraw(cx,1,1);$('crop').style.display='flex'};im.src=URL.createObjectURL(f)};
+$('cz').oninput=()=>{const ns=cb*$('cz').value/100;ox=140-(140-ox)*ns/cs;oy=140-(140-oy)*ns/cs;cs=ns;cdraw(cx,1,1)};
+cc.onpointerdown=e=>{cc.setPointerCapture(e.pointerId);cc.d=[e.clientX,e.clientY]};
+cc.onpointermove=e=>{if(!cc.d)return;ox+=e.clientX-cc.d[0];oy+=e.clientY-cc.d[1];cc.d=[e.clientX,e.clientY];cdraw(cx,1,1)};cc.onpointerup=()=>cc.d=null;
+$('cno').onclick=()=>$('crop').style.display='none';
+$('cok').onclick=()=>{const o=document.createElement('canvas');o.width=o.height=256;cdraw(o.getContext('2d'),256/280,0);cn.pc=o;cn.pm=$('hm').value;applyPhoto(cn);$('crop').style.display='none'};
 frame();
 </script></body></html>
